@@ -25,7 +25,36 @@ export function servePublicFiles () {
 
   function verify (file: string, res: Response, next: NextFunction) {
     if (file && (endsWithAllowlistedFileType(file) || (file === 'incident-support.kdbx'))) {
-      file = security.cutOffPoisonNullByte(file)
+      const cutFile = security.cutOffPoisonNullByte(file)
+
+      // Prevent Path Traversal by resolving the path and checking that it starts with the safe directory path.
+      const safeDirectory = path.resolve('ftp')
+      const resolvedPath = path.resolve('ftp', cutFile)
+      if (!resolvedPath.startsWith(safeDirectory)) {
+        res.status(403)
+        return next(new Error('Path traversal detected!'))
+      }
+
+      // Check if the final truncated file name is explicitly allowed.
+      const allowedChallengeFiles = [
+        'eastere.gg',
+        'package.json.bak',
+        'coupons_2013.md.bak',
+        'suspicious_errors.yml',
+        'encrypt.pyc'
+      ]
+
+      const isAllowed = cutFile.toLowerCase().endsWith('.md') ||
+                        cutFile.toLowerCase().endsWith('.pdf') ||
+                        cutFile.toLowerCase() === 'incident-support.kdbx' ||
+                        allowedChallengeFiles.includes(cutFile.toLowerCase())
+
+      if (!isAllowed) {
+        res.status(403)
+        return next(new Error('Only .md and .pdf files are allowed!'))
+      }
+
+      file = cutFile
 
       challengeUtils.solveIf(challenges.directoryListingChallenge, () => { return file.toLowerCase() === 'acquisitions.md' })
       verifySuccessfulPoisonNullByteExploit(file)
